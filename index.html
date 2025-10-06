@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>XM125 Live via flespi</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    body{font-family:system-ui;margin:16px}
+    .card{border:1px solid #ddd;border-radius:12px;padding:16px;box-shadow:0 2px 8px #0001;max-width:560px}
+    label{display:block;margin-top:8px;font-size:14px;color:#555}
+    input{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:4px}
+    button{padding:10px 14px;border:0;border-radius:10px;margin-top:12px;cursor:pointer}
+    .row{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+    .v{font-size:28px;margin:.25rem 0}
+    small{color:#666}
+    .ok{color:#0a0}
+    .warn{color:#a60}
+    .err{color:#c00}
+  </style>
+</head>
+<body>
+  <h1>XM125 Live (flespi)</h1>
+  <div class="card">
+    <label>flespi Token (wird nur lokal im Browser gespeichert)</label>
+    <input id="token" type="password" placeholder="FlespiToken 4hxUAUWASBKEQTvG7OAks6fJ7hUh9xyBuAZ9hRugwP3b8gPMI4OdiGGjjexPf0H5" />
+    <label>Topic</label>
+    <input id="topic" value="xm125/distance" />
+    <div class="row">
+      <button id="save">Save</button>
+      <button id="connect">Connect</button>
+      <span id="stat" class="warn">idle</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="v">Distance: <span id="d">—</span> <small>cm</small></div>
+    <div class="v">Speed: <span id="s">—</span> <small>cm/s</small></div>
+    <div><small>Last message: <span id="ts">—</span></small></div>
+  </div>
+
+<script>
+const LS_KEY = "xm125_live_cfg";
+const $ = id => document.getElementById(id);
+let client;
+
+(function loadCfg(){
+  try{
+    const cfg = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+    if(cfg.token) $("token").value = cfg.token;
+    if(cfg.topic) $("topic").value = cfg.topic;
+  }catch(e){}
+})();
+
+$("save").onclick = () => {
+  localStorage.setItem(LS_KEY, JSON.stringify({
+    token: $("token").value.trim(),
+    topic: $("topic").value.trim()
+  }));
+  $("stat").textContent = "saved";
+  $("stat").className = "ok";
+};
+
+$("connect").onclick = () => {
+  const token = $("token").value.trim();
+  const topic = $("topic").value.trim() || "xm125/distance";
+  if(!token){ $("stat").textContent="token missing"; $("stat").className="err"; return; }
+
+  if(client) try{ client.end(true); }catch(e){}
+  $("stat").textContent = "connecting…"; $("stat").className = "warn";
+
+  client = mqtt.connect("wss://mqtt.flespi.io:443", {
+    clientId: "xm125-web-" + Math.random().toString(16).slice(2),
+    username: "FlespiToken " + token,
+    password: "",
+    keepalive: 30,
+    clean: true,
+    reconnectPeriod: 1500
+  });
+
+  client.on("connect", () => {
+    $("stat").textContent = "connected"; $("stat").className = "ok";
+    client.subscribe(topic, { qos: 0 });
+  });
+  client.on("reconnect", () => { $("stat").textContent="reconnecting…"; $("stat").className="warn"; });
+  client.on("error", (e) => { $("stat").textContent="error"; $("stat").className="err"; console.error(e); });
+
+  client.on("message", (t, payload) => {
+    try{
+      const j = JSON.parse(new TextDecoder().decode(payload));
+      if (j.distance !== undefined) $("d").textContent = Number(j.distance).toFixed(2);
+      if (j.speed    !== undefined) $("s").textContent = Number(j.speed).toFixed(2);
+      $("ts").textContent = new Date().toLocaleTimeString();
+    }catch(e){ console.warn("Bad JSON", e); }
+  });
+};
+</script>
+</body>
+</html>
