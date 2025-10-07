@@ -1,54 +1,76 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>XM125 Live via flespi</title>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <style>
-    body{font-family:system-ui;margin:16px}
-    .card{border:1px solid #ddd;border-radius:12px;padding:16px;box-shadow:0 2px 8px #0001;max-width:560px}
-    label{display:block;margin-top:8px;font-size:14px;color:#555}
-    input{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:4px}
-    button{padding:10px 14px;border:0;border-radius:10px;margin-top:12px;cursor:pointer}
-    .row{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
-    .v{font-size:28px;margin:.25rem 0}
-    small{color:#666}
-    .ok{color:#0a0}
-    .warn{color:#a60}
-    .err{color:#c00}
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>XM125 Live (auto fields)</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root{--w:760px}
+  body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:16px}
+  .card{border:1px solid #ddd;border-radius:12px;padding:16px;box-shadow:0 2px 8px #0001;max-width:var(--w)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  label{font-size:14px;color:#555}
+  input{padding:8px;border:1px solid #ccc;border-radius:8px}
+  button{padding:10px 14px;border:0;border-radius:10px;cursor:pointer;background:#111;color:#fff}
+  #stat.ok{color:#0a0} #stat.warn{color:#a60} #stat.err{color:#c00}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{padding:8px 10px;border-bottom:1px solid #eee;text-align:left}
+  th{font-size:12px;color:#666;text-transform:uppercase;letter-spacing:.04em}
+  .val{font-variant-numeric:tabular-nums}
+  .mono{font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+  .pill{display:inline-block;padding:.1rem .5rem;border:1px solid #ccc;border-radius:999px;font-size:12px;color:#555}
+</style>
 </head>
 <body>
-  <h1>XM125 Live (flespi)</h1>
-  <div class="card">
-    <label>flespi Token (wird nur lokal im Browser gespeichert)</label>
-    <input id="token" type="password" placeholder="FlespiToken 4hxUAUWASBKEQTvG7OAks6fJ7hUh9xyBuAZ9hRugwP3b8gPMI4OdiGGjjexPf0H5" />
-    <label>Topic</label>
-    <input id="topic" value="xm125/distance" />
+
+<h1>XM125 Live (flespi)</h1>
+
+<div class="card">
+  <div class="row">
+    <div>
+      <label for="token">flespi Token (nur lokal gespeichert)</label><br/>
+      <input id="token" type="password" size="34" placeholder="FlespiToken xxxxx..." />
+    </div>
+    <div>
+      <label for="topic">Topic</label><br/>
+      <input id="topic" size="24" value="xm125/distance" />
+    </div>
     <div class="row">
       <button id="save">Save</button>
       <button id="connect">Connect</button>
-      <span id="stat" class="warn">idle</span>
+      <span id="stat" class="pill warn">idle</span>
     </div>
   </div>
-
-  <div class="card" style="margin-top:16px">
-    <div class="v">Distance: <span id="d">—</span> <small>cm</small></div>
-    <div class="v">Speed: <span id="s">—</span> <small>km/h</small></div>
-    <div><small>Last message: <span id="ts">—</span></small></div>
+  <div style="margin-top:10px;font-size:12px;color:#666">
+    Last message: <span id="ts">—</span> · Topic: <span id="tshow">xm125/distance</span>
   </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <table id="tbl">
+    <thead><tr><th>Field</th><th>Value</th></tr></thead>
+    <tbody id="rows">
+      <!-- rows auto-inserted -->
+    </tbody>
+  </table>
+  <details style="margin-top:8px">
+    <summary>Raw JSON</summary>
+    <pre id="raw" class="mono">{}</pre>
+  </details>
+</div>
 
 <script>
-const LS_KEY = "xm125_live_cfg";
 const $ = id => document.getElementById(id);
-let client;
+const LS_KEY = "xm125_live_cfg_v2";
+let client = null;
 
-(function loadCfg(){
+// load saved cfg
+(function(){
   try{
     const cfg = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
     if(cfg.token) $("token").value = cfg.token;
-    if(cfg.topic) $("topic").value = cfg.topic;
+    if(cfg.topic) { $("topic").value = cfg.topic; $("tshow").textContent = cfg.topic; }
   }catch(e){}
 })();
 
@@ -58,16 +80,19 @@ $("save").onclick = () => {
     topic: $("topic").value.trim()
   }));
   $("stat").textContent = "saved";
-  $("stat").className = "ok";
+  $("stat").className = "pill ok";
 };
 
 $("connect").onclick = () => {
   const token = $("token").value.trim();
-  const topic = $("topic").value.trim() || "xm125/distance";
-  if(!token){ $("stat").textContent="token missing"; $("stat").className="err"; return; }
+  const topic = ($("topic").value.trim() || "xm125/distance");
+  $("tshow").textContent = topic;
+  if(!token){ $("stat").textContent="token missing"; $("stat").className="pill err"; return; }
 
-  if(client) try{ client.end(true); }catch(e){}
-  $("stat").textContent = "connecting…"; $("stat").className = "warn";
+  if (client) try { client.end(true); } catch(e){}
+
+  $("stat").textContent = "connecting…";
+  $("stat").className = "pill warn";
 
   client = mqtt.connect("wss://mqtt.flespi.io:443", {
     clientId: "xm125-web-" + Math.random().toString(16).slice(2),
@@ -79,21 +104,78 @@ $("connect").onclick = () => {
   });
 
   client.on("connect", () => {
-    $("stat").textContent = "connected"; $("stat").className = "ok";
+    $("stat").textContent = "connected";
+    $("stat").className = "pill ok";
     client.subscribe(topic, { qos: 0 });
   });
-  client.on("reconnect", () => { $("stat").textContent="reconnecting…"; $("stat").className="warn"; });
-  client.on("error", (e) => { $("stat").textContent="error"; $("stat").className="err"; console.error(e); });
+  client.on("reconnect", () => { $("stat").textContent = "reconnecting…"; $("stat").className = "pill warn"; });
+  client.on("error", () => { $("stat").textContent = "error"; $("stat").className = "pill err"; });
 
   client.on("message", (t, payload) => {
-    try{
-      const j = JSON.parse(new TextDecoder().decode(payload));
-      if (j.distance !== undefined) $("d").textContent = Number(j.distance).toFixed(2);
-      if (j.speed    !== undefined) $("s").textContent = Number(j.speed).toFixed(2);
+    const text = new TextDecoder().decode(payload);
+    try {
+      const j = JSON.parse(text);
+      render(j);
+      $("raw").textContent = JSON.stringify(j, null, 2);
       $("ts").textContent = new Date().toLocaleTimeString();
-    }catch(e){ console.warn("Bad JSON", e); }
+    } catch (e) {
+      $("raw").textContent = text;
+    }
   });
 };
+
+// --- render all fields dynamically ---
+function render(obj){
+  const tbody = $("rows");
+  tbody.innerHTML = ""; // clear
+
+  // create a flat map with units merged: e.g., speed + speed_unit
+  const entries = Object.entries(obj);
+
+  // Build a map of unit fields
+  const units = {};
+  for (const [k,v] of entries) {
+    if (k.endsWith("_unit") && typeof v === "string") {
+      const base = k.slice(0, -5); // remove "_unit"
+      units[base] = v;
+    }
+  }
+
+  // Render values, skipping *_unit (we attach them to base fields)
+  for (const [k,v] of entries) {
+    if (k.endsWith("_unit")) continue;
+
+    const tr = document.createElement("tr");
+    const tdK = document.createElement("td");
+    const tdV = document.createElement("td");
+    tdK.textContent = k;
+
+    let valStr = "";
+    if (typeof v === "number") {
+      // pretty number: 2 decimals for typical sensor values
+      valStr = Number(v).toFixed(2);
+    } else if (typeof v === "object" && v !== null) {
+      valStr = JSON.stringify(v);
+    } else {
+      valStr = String(v);
+    }
+
+    // attach unit if available
+    const unit = units[k];
+    tdV.innerHTML = unit ? `<span class="val">${valStr}</span> <small>${unit}</small>` : `<span class="val">${valStr}</span>`;
+
+    tr.appendChild(tdK);
+    tr.appendChild(tdV);
+    tbody.appendChild(tr);
+  }
+
+  // If no fields found, show a hint
+  if (!tbody.children.length){
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td colspan="2" style="color:#666">No fields in JSON</td>`;
+    tbody.appendChild(tr);
+  }
+}
 </script>
 </body>
 </html>
